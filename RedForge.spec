@@ -37,19 +37,9 @@ exe = EXE(
     icon=['assets/redforge.ico'],
 )
 
-# ==========================================================
-# Filter incompatible bundled system library
-# ==========================================================
-
-binaries = [
-    binary
-    for binary in a.binaries
-    if binary[0] != 'libxkbcommon.so.0'
-]
-
 coll = COLLECT(
     exe,
-    binaries,
+    a.binaries,
     a.datas,
     strip=False,
     upx=True,
