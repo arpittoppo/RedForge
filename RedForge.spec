@@ -1,19 +1,21 @@
 # -*- mode: python ; coding: utf-8 -*-
 
-
 a = Analysis(
     ['src/redforge/__main__.py'],
     pathex=['src'],
     binaries=[],
-    datas=[('assets/redforge.ico', 'assets')],
+    datas=[
+        ('assets/redforge.ico', 'assets'),
+    ],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['libxkbcommon.so.0'],
+    excludes=[],
     noarchive=False,
     optimize=0,
 )
+
 pyz = PYZ(a.pure)
 
 exe = EXE(
@@ -34,9 +36,20 @@ exe = EXE(
     entitlements_file=None,
     icon=['assets/redforge.ico'],
 )
+
+# ==========================================================
+# Filter incompatible bundled system library
+# ==========================================================
+
+binaries = [
+    binary
+    for binary in a.binaries
+    if binary[0] != 'libxkbcommon.so.0'
+]
+
 coll = COLLECT(
     exe,
-    a.binaries,
+    binaries,
     a.datas,
     strip=False,
     upx=True,
