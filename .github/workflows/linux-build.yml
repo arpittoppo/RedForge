@@ -44,6 +44,9 @@ jobs:
         run: |
           pyinstaller --clean RedForge.spec
 
+          echo "=== Removing incompatible bundled libxkbcommon ==="
+          rm -f dist/RedForge/_internal/libxkbcommon.so.0
+
           echo "=== libxkbcommon files ==="
           find dist/RedForge -name "*libxkbcommon*" -o -name "*xkbcommon*"
 
