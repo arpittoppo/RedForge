@@ -1,5 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+SYSTEM_LIBS = {
+    'libxkbcommon.so.0',
+    'libxkbcommon-x11.so.0',
+}
+
 a = Analysis(
     ['src/redforge/__main__.py'],
     pathex=['src'],
@@ -15,6 +20,12 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+
+a.binaries = [
+    (dest, src, kind)
+    for dest, src, kind in a.binaries
+    if dest not in SYSTEM_LIBS
+]
 
 pyz = PYZ(a.pure)
 
