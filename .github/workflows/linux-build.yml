@@ -44,14 +44,17 @@ jobs:
         run: |
           pyinstaller --clean RedForge.spec
 
+          echo "=== libxkbcommon BEFORE removal ==="
+          ls -l dist/RedForge/_internal/libxkbcommon.so.0 || true
+
           echo "=== Removing incompatible bundled libxkbcommon ==="
-          rm -f dist/RedForge/_internal/libxkbcommon.so.0
+          rm -fv dist/RedForge/_internal/libxkbcommon.so.0
 
-          echo "=== libxkbcommon files ==="
-          find dist/RedForge -name "*libxkbcommon*" -o -name "*xkbcommon*"
+          echo "=== libxkbcommon AFTER removal ==="
+          ls -l dist/RedForge/_internal/libxkbcommon.so.0 || true
 
-          echo "=== Qt XCB files ==="
-          find dist/RedForge -name "*xcb*"
+          echo "=== Searching for remaining xkbcommon libraries ==="
+          find dist/RedForge -type f \( -name "*libxkbcommon*" -o -name "*xkbcommon*" \) -print
 
       # ==========================================================
       # AppImage structure
