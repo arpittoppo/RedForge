@@ -6,7 +6,7 @@ on:
 
 jobs:
   build-linux:
-    name: Build RedForge for Linux
+    name: Build RedForge
     runs-on: ubuntu-latest
 
     steps:
@@ -43,6 +43,12 @@ jobs:
       - name: Build RedForge
         run: |
           pyinstaller --clean RedForge.spec
+
+          echo "=== libxkbcommon files ==="
+          find dist/RedForge -name "*libxkbcommon*" -o -name "*xkbcommon*"
+
+          echo "=== Qt XCB files ==="
+          find dist/RedForge -name "*xcb*"
 
       # ==========================================================
       # AppImage structure
