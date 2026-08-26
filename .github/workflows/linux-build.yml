@@ -2,30 +2,49 @@ name: Build Linux AppImage
 
 on:
   push:
-    branches: [main, fix/linux-xkbcommon]
+    branches:
+      - main
+      - fix/linux-xkbcommon
+    tags:
+      - 'v*'
   pull_request:
-    branches: [main]
+    branches:
+      - main
   workflow_dispatch:
+
+# Required for uploading assets to GitHub Releases
+permissions:
+  contents: write
 
 jobs:
   build-linux:
     runs-on: ubuntu-latest
 
     steps:
+      # ==========================================================
+      # Checkout
+      # ==========================================================
+
       - name: Checkout
         uses: actions/checkout@v4
+
+      # ==========================================================
+      # Python
+      # ==========================================================
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
+      # ==========================================================
+      # System dependencies
+      # ==========================================================
+
       - name: Install system dependencies
         run: |
           sudo apt-get update -qq
-          # libxkbcommon-dev is needed so PyInstaller's ldd analysis can
-          # confirm the library exists on the host and skip bundling it.
-          # The actual runtime library is already present on ubuntu-latest.
+
           sudo apt-get install -y --no-install-recommends \
             libxkbcommon-dev \
             libxkbcommon-x11-dev \
@@ -34,49 +53,67 @@ jobs:
             fuse \
             file
 
+      # ==========================================================
+      # Python dependencies
+      # ==========================================================
+
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install .
           python -m pip install pyinstaller Pillow
+
           echo "=== Versions ==="
           python -m pip show PySide6 | grep Version
           pyinstaller --version
+
+      # ==========================================================
+      # PyInstaller
+      # ==========================================================
 
       - name: Build with PyInstaller
         run: |
           pyinstaller --clean RedForge.spec
 
-      # ---------------------------------------------------------------
-      # Verify and enforce: libxkbcommon must NOT be in the dist bundle.
-      # The spec filter should handle this. The rm below is a safety net
-      # in case a future PyInstaller/PySide6 version re-introduces it.
-      # The build FAILS here if the file is present AND cannot be removed
-      # (i.e. if something is wrong with the spec filter).
-      # ---------------------------------------------------------------
+      # ==========================================================
+      # Verify and enforce libxkbcommon exclusion
+      # ==========================================================
+
       - name: Verify libxkbcommon is excluded
         run: |
           echo "=== Searching for bundled xkbcommon libraries ==="
+
           FOUND=$(find dist/RedForge -type f -name "*xkbcommon*" -print)
 
           if [ -n "$FOUND" ]; then
-            echo "WARNING: spec filter did not exclude libxkbcommon. Found:"
+            echo "WARNING: spec filter did not exclude libxkbcommon."
+            echo "Found:"
             echo "$FOUND"
+
             echo "Removing via post-build safety net..."
+
             find dist/RedForge -type f -name "*xkbcommon*" -delete
+
             STILL=$(find dist/RedForge -type f -name "*xkbcommon*" -print)
+
             if [ -n "$STILL" ]; then
-              echo "ERROR: Could not remove bundled xkbcommon. Failing build."
+              echo "ERROR: Could not remove bundled xkbcommon."
               exit 1
             fi
+
             echo "Removed successfully."
           else
-            echo "OK: libxkbcommon is not bundled (spec filter worked)."
+            echo "OK: libxkbcommon is not bundled."
           fi
 
           echo "=== Final _internal library list (xkb/xcb related) ==="
+
           find dist/RedForge/_internal -type f -name "*.so*" | \
             grep -E '(xkb|xcb)' | sort || echo "(none found)"
+
+      # ==========================================================
+      # Prepare AppDir
+      # ==========================================================
 
       - name: Prepare AppDir
         run: |
@@ -86,7 +123,10 @@ jobs:
 
           cp -r dist/RedForge/* AppDir/usr/bin/
 
-          # AppImage desktop integration
+          # ======================================================
+          # Desktop entry
+          # ======================================================
+
           cat > AppDir/usr/share/applications/redforge.desktop << 'EOF'
           [Desktop Entry]
           Name=RedForge
@@ -94,76 +134,131 @@ jobs:
           Icon=redforge
           Type=Application
           Categories=Security;
+          Terminal=false
           EOF
 
-          # AppImage requires a .desktop file and icon at the AppDir root
-          cp AppDir/usr/share/applications/redforge.desktop AppDir/redforge.desktop
+          cp \
+            AppDir/usr/share/applications/redforge.desktop \
+            AppDir/redforge.desktop
 
-          # Use the bundled icon if present; otherwise create a placeholder
+          # ======================================================
+          # Application icon
+          # ======================================================
+
           if [ -f "AppDir/usr/bin/assets/redforge.ico" ]; then
-            # Convert .ico to .png for AppImage (requires ImageMagick or Python/Pillow)
-            python3 - << 'PYEOF'
+
+            python3 - <<'PYEOF'
           from PIL import Image
-          import sys
+
           img = Image.open("AppDir/usr/bin/assets/redforge.ico")
           img = img.convert("RGBA")
           img = img.resize((256, 256), Image.LANCZOS)
-          img.save("AppDir/usr/share/icons/hicolor/256x256/apps/redforge.png", "PNG")
-          img.save("AppDir/redforge.png", "PNG")
+
+          img.save(
+              "AppDir/usr/share/icons/hicolor/256x256/apps/redforge.png",
+              "PNG"
+          )
+
+          img.save(
+              "AppDir/redforge.png",
+              "PNG"
+          )
+
           print("Icon converted successfully.")
           PYEOF
+
           else
-            # Minimal placeholder so appimagetool doesn't fail
+
             python3 -c "
           from PIL import Image
-          img = Image.new('RGBA', (256, 256), (239, 70, 85, 255))
-          img.save('AppDir/usr/share/icons/hicolor/256x256/apps/redforge.png')
-          img.save('AppDir/redforge.png')
+
+          img = Image.new(
+              'RGBA',
+              (256, 256),
+              (239, 70, 85, 255)
+          )
+
+          img.save(
+              'AppDir/usr/share/icons/hicolor/256x256/apps/redforge.png'
+          )
+
+          img.save(
+              'AppDir/redforge.png'
+          )
           "
+
           fi
 
-          # AppRun entrypoint — sets up the environment and launches RedForge.
-          # Explicitly unsets LD_LIBRARY_PATH prefix so the AppImage runtime
-          # does not shadow system libxkbcommon with any stale copy.
+          # ======================================================
+          # AppRun
+          # ======================================================
+
           cat > AppDir/AppRun << 'EOF'
           #!/bin/bash
+
           HERE="$(dirname "$(readlink -f "${0}")")"
 
-          # Remove any xkbcommon from the library search path so the host
-          # system library is always used for XKB key processing.
-          # This is the runtime enforcement of the build-time exclusion.
-          export LD_LIBRARY_PATH=$(
-            echo "${LD_LIBRARY_PATH}" | tr ':' '\n' | \
-            grep -v "libxkbcommon" | tr '\n' ':' | sed 's/:$//'
-          )
+          # Ensure a stale libxkbcommon library from the environment
+          # cannot override the system XKB library.
+          if [ -n "${LD_LIBRARY_PATH:-}" ]; then
+            export LD_LIBRARY_PATH="$(
+              echo "${LD_LIBRARY_PATH}" |
+              tr ':' '\n' |
+              grep -v "libxkbcommon" |
+              tr '\n' ':' |
+              sed 's/:$//'
+            )"
+          fi
 
           exec "${HERE}/usr/bin/RedForge" "$@"
           EOF
+
           chmod +x AppDir/AppRun
+
+      # ==========================================================
+      # Download appimagetool
+      # ==========================================================
 
       - name: Download appimagetool
         run: |
           wget -q -O appimagetool \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+
           chmod +x appimagetool
+
+      # ==========================================================
+      # Build AppImage
+      # ==========================================================
 
       - name: Build AppImage
         run: |
           ARCH=x86_64 ./appimagetool --appimage-extract-and-run \
             AppDir \
-            RedForge-v0.1.2-x86_64.AppImage
+            "RedForge-${{ github.ref_name }}-x86_64.AppImage"
 
           echo "=== AppImage info ==="
-          file RedForge-v0.1.2-x86_64.AppImage
-          sha256sum RedForge-v0.1.2-x86_64.AppImage
 
-      # Spot-check the final AppImage: extract it and confirm no xkbcommon inside.
+          file "RedForge-${{ github.ref_name }}-x86_64.AppImage"
+
+          sha256sum \
+            "RedForge-${{ github.ref_name }}-x86_64.AppImage"
+
+      # ==========================================================
+      # Verify final AppImage
+      # ==========================================================
+
       - name: Verify AppImage contents
         run: |
-          ./RedForge-v0.1.2-x86_64.AppImage --appimage-extract > /dev/null 2>&1 || true
+          APPIMAGE="RedForge-${{ github.ref_name }}-x86_64.AppImage"
+
+          ./"$APPIMAGE" --appimage-extract > /dev/null 2>&1 || true
 
           echo "=== xkbcommon inside final AppImage ==="
-          FOUND=$(find squashfs-root -name "*xkbcommon*" -print 2>/dev/null)
+
+          FOUND=$(find squashfs-root \
+            -name "*xkbcommon*" \
+            -print 2>/dev/null)
+
           if [ -n "$FOUND" ]; then
             echo "FAIL: xkbcommon found inside AppImage:"
             echo "$FOUND"
@@ -174,9 +269,23 @@ jobs:
 
           rm -rf squashfs-root
 
+      # ==========================================================
+      # Upload Actions artifact
+      # ==========================================================
+
       - name: Upload Linux AppImage
         uses: actions/upload-artifact@v4
         with:
           name: RedForge-Linux
-          path: RedForge-v0.1.2-x86_64.AppImage
+          path: RedForge-${{ github.ref_name }}-x86_64.AppImage
           retention-days: 30
+
+      # ==========================================================
+      # Upload to GitHub Release
+      # ==========================================================
+
+      - name: Upload AppImage to GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v3
+        with:
+          files: RedForge-${{ github.ref_name }}-x86_64.AppImage
