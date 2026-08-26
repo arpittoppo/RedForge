@@ -9,7 +9,15 @@ def fix_combo(combo: QComboBox) -> None:
     Replace the native popup with a QListView so Qt stylesheet rules
     apply correctly. The native popup ignores background-color on
     QAbstractItemView when a global QWidget rule is present.
+
+    On Linux, QComboBox.setView() silently replaces the internal model,
+    wiping all items that were added before this call. We save and restore
+    them so the behaviour matches Windows.
     """
+    # --- Save existing items before setView wipes the model (Linux bug) ---
+    saved_items = [combo.itemText(i) for i in range(combo.count())]
+    saved_current = combo.currentText()
+
     view = QListView()
     view.setStyleSheet("""
         QListView {
@@ -41,6 +49,11 @@ def fix_combo(combo: QComboBox) -> None:
         }
     """)
     combo.setView(view)
+
+    # --- Restore items wiped by setView on Linux ---
+    if saved_items and combo.count() == 0:
+        combo.addItems(saved_items)
+        combo.setCurrentText(saved_current)
 
     # Prevent the popup from going behind the window on some platforms
     combo.view().window().setWindowFlags(
