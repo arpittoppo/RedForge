@@ -151,16 +151,16 @@ jobs:
         run: |
           ARCH=x86_64 ./appimagetool --appimage-extract-and-run \
             AppDir \
-            RedForge-v0.1.1-x86_64.AppImage
+            RedForge-v0.1.2-x86_64.AppImage
 
           echo "=== AppImage info ==="
-          file RedForge-v0.1.1-x86_64.AppImage
-          sha256sum RedForge-v0.1.1-x86_64.AppImage
+          file RedForge-v0.1.2-x86_64.AppImage
+          sha256sum RedForge-v0.1.2-x86_64.AppImage
 
       # Spot-check the final AppImage: extract it and confirm no xkbcommon inside.
       - name: Verify AppImage contents
         run: |
-          ./RedForge-v0.1.1-x86_64.AppImage --appimage-extract > /dev/null 2>&1 || true
+          ./RedForge-v0.1.2-x86_64.AppImage --appimage-extract > /dev/null 2>&1 || true
 
           echo "=== xkbcommon inside final AppImage ==="
           FOUND=$(find squashfs-root -name "*xkbcommon*" -print 2>/dev/null)
@@ -178,5 +178,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: RedForge-Linux
-          path: RedForge-v0.1.1-x86_64.AppImage
+          path: RedForge-v0.1.2-x86_64.AppImage
           retention-days: 30
